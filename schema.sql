@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS games_catalog (
 
 
 -- one row per catalogue load, so an interrupted load resumes where it
--- stopped. Rows loaded since started_at of the latest finished run are the
+-- stopped. Rows loaded since started_at of the latest complete run are the
 -- current catalogue
 CREATE TABLE IF NOT EXISTS catalog_runs (
     run_id        SERIAL PRIMARY KEY,
