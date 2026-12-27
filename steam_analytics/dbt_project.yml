@@ -11,6 +11,10 @@ clean-targets:
   - "target"
   - "dbt_packages"
 
+vars:
+  # a finished catalogue run with fewer entries than this is truncated
+  min_catalog_games: 10000
+
 models:
   steam_analytics:
     staging:

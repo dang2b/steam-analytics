@@ -73,7 +73,7 @@ This installs two systemd user timers:
 | `steam-pipeline` | daily, 09:00 | [`run_pipeline.sh`](scripts/run_pipeline.sh) | top 100 and friends load, `dbt build`, backup, source freshness, warning report |
 | `steam-catalog` | Sundays, 10:00 | [`run_catalog.sh`](scripts/run_catalog.sh) | full catalogue load, about 1.5 hours |
 
-Both start Postgres if it's down. If the machine was off at the scheduled time, the run happens at the next boot. The catalogue job blocks automatic sleep while it runs, retries twice, 15 minutes apart, and each retry resumes from the next page. If a job fails for good, you get a critical desktop notification (via `notify-send`). dbt warnings (low catalogue coverage, stale SteamSpy stats, a source that hasn't loaded for a day) don't fail the job, so [`dbt_warnings.py`](dbt_warnings.py) reads dbt's result files after each daily run and sends a normal notification listing them. Useful commands:
+Both start Postgres if it's down. If the machine was off at the scheduled time, the run happens at the next boot. The catalogue job blocks automatic sleep while it runs, retries twice, 15 minutes apart, and each retry resumes from the next page. If a job fails for good, you get a critical desktop notification (via `notify-send`). dbt warnings (truncated catalogue, low catalogue coverage, stale SteamSpy stats, a source that hasn't loaded for a day) don't fail the job, so [`dbt_warnings.py`](dbt_warnings.py) reads dbt's result files after each daily run and sends a normal notification listing them. Useful commands:
 
 ```bash
 systemctl --user list-timers 'steam-*'               # next scheduled runs
@@ -113,8 +113,8 @@ flowchart LR
     snap --> sh[stg_steamspy__games_history]
     f[(raw.friends)] --> sf[stg_steam__friends]
     c[(raw.games_catalog)] --> sc[stg_steamspy__catalog]
-    cr[(raw.catalog_runs)] --> sc
-    cr --> sr[stg_steamspy__catalog_runs]
+    cr[(raw.catalog_runs)] --> sr[stg_steamspy__catalog_runs]
+    sr --> sc
     sg --> gr[game_rankings]
     sg --> ps[publisher_summary]
     sh --> ds[game_daily_stats]
@@ -137,13 +137,13 @@ flowchart LR
 - **`game_daily_stats`**: one row per game per day it was in the top 100, for trend charts.
 - **`game_freshness`**: one row per game, with how many consecutive snapshots and days its SteamSpy stats (concurrent users and review count) have gone unchanged, and the last day they changed.
 - **`catalog_owners_distribution`**: one row per owners range across the full catalogue, with each range's share of games and of estimated owners, and how much of it the top 100 holds.
-- **`catalog_coverage`**: one row for the latest finished catalogue run: list size, distinct games, duplicates, estimated missed games and coverage.
+- **`catalog_coverage`**: one row for the latest complete catalogue run: list size, distinct games, duplicates, estimated missed games and coverage.
 
 Run `dbt docs generate && dbt docs serve` inside `steam_analytics/` to browse column descriptions and the full lineage graph.
 
 ## Data quality
 
-- **dbt tests** on every model: primary keys are `unique` and `not_null`, labels use `accepted_values`, and custom tests check that parsed owners ranges are valid, that `game_rankings` never exceeds 100 games, that `game_daily_stats` has one row per game per day, that the latest catalogue run loaded at least 10,000 games (so pagination didn't stop early) and that the catalogue shares add up to 1. A warning-level test flags a catalogue run that saw less than 90% of SteamSpy's list, and another flags when most of the top 100 has had unchanged stats for more than 3 days. A dbt unit test checks the streak logic in `game_freshness` on hand-made rows (a value that comes back, a skipped day, a game that left the top 100).
+- **dbt tests** on every model: primary keys are `unique` and `not_null`, labels use `accepted_values`, and custom tests check that parsed owners ranges are valid, that `game_rankings` never exceeds 100 games, that `game_daily_stats` has one row per game per day and that the catalogue shares add up to 1. A warning-level test flags a finished catalogue run with fewer than 10,000 games, which the models ignore. Another flags a run that saw less than 90% of SteamSpy's list, and a third flags when most of the top 100 has had unchanged stats for more than 3 days. A dbt unit test checks the streak logic in `game_freshness` on hand-made rows (a value that comes back, a skipped day, a game that left the top 100), and two more check that truncated catalogue runs are ignored.
 - **Source freshness**: the daily job runs `dbt source freshness`, which warns after 1 day and errors after 7 without a new daily load, and after 8 and 15 days for the weekly catalogue. Errors fail the job; warnings are reported by notification.
 - **Unit tests** (pytest) for API parsing, retry configuration, key redaction, connection handling, catalogue throttling, pagination and resume, using recorded API fixtures and a fake clock, so no test waits a real minute.
 - **CI** (GitHub Actions) on every pull request: ruff lint, the unit tests, then a full `dbt build` against a fresh Postgres service loaded with the fixtures. CI never calls the live APIs, so it needs no secrets and can't fail because an external API is down.
@@ -154,8 +154,8 @@ Run `dbt docs generate && dbt docs serve` inside `steam_analytics/` to browse co
 - **Top 100 daily, full catalogue weekly.** SteamSpy's `all` endpoint returns the catalogue 1,000 games a page, but allows one request a minute, so a full load takes about 1.5 hours. It runs weekly as its own job, into its own table, so the daily top 100 load stays fast and its staging logic is untouched.
 - **Throttle, don't just retry.** The catalogue client waits out the rest of each minute before the next request instead of waiting for a `429`. The shared session's quick retries (0, 2, 4 seconds) would break the limit themselves, so catalogue requests don't retry in place: a failed page fails the run, and the run resumes.
 - **Resumable catalogue loads.** Each page commits in its own transaction together with its checkpoint in `catalog_runs`, so a crash can't leave a page saved but unrecorded, or recorded but unsaved. Rerunning continues from the next page, and systemd retries a failed weekly run twice. A resumed run waits a full minute first, because the request that crashed still counted towards the limit.
-- **Stop at the last page, not at an error.** A page past the end returns HTTP 500, which looks the same as a real server error. Treating it as the end could silently cut the catalogue short, so the load stops at the first page with fewer than 1,000 games, and a dbt test fails if a finished run loaded implausibly few.
-- **A run boundary instead of `max(loaded_at)`.** Top 100 staging finds current rows by the latest `loaded_at`, which works because one load is one transaction. Catalogue pages each get their own timestamp, so rows written since the latest finished run started are current. Nothing is current until a run finishes, so the dashboard never shows a half-loaded catalogue.
+- **Stop at the last page, not at an error.** A page past the end returns HTTP 500, which looks the same as a real server error. Treating it as the end could silently cut the catalogue short, so the load stops at the first page with fewer than 1,000 games, and a dbt test warns if a finished run loaded implausibly few. The models skip such a run and keep the latest complete one: since mid-November 2026 SteamSpy has served only about 2,000 games.
+- **A run boundary instead of `max(loaded_at)`.** Top 100 staging finds current rows by the latest `loaded_at`, which works because one load is one transaction. Catalogue pages each get their own timestamp, so rows written since the latest complete run started are current. Nothing is current until a complete run exists, so the dashboard never shows a half-loaded catalogue.
 - **Missing data is null, not zero.** SteamSpy currently returns `0` for every playtime field, even for games with a million concurrent players. Staging turns those zeros into `NULL`, and the marts leave out playtime metrics rather than rank games on fake data.
 - **Upserts never delete.** Loads use `INSERT ... ON CONFLICT DO UPDATE`, so re-running is safe. The downside is that games that dropped out of the top 100, and friends removed since the last run, stay in the raw tables. Every upsert refreshes `loaded_at`, so staging flags rows missing from the latest load (`is_in_latest_top100`, `is_current_friend`), and the marts only use current rows. A dbt test fails if `game_rankings` ever holds more than 100 games.
 - **History from a snapshot of the raw source.** The APIs only return today's numbers, so history has to be captured as it happens. A dbt snapshot of `raw.games` keeps every version of each game. It snapshots the raw table rather than a model, so the history survives changes to the staging logic, and unlike an incremental model, `dbt build --full-refresh` can't wipe it.
