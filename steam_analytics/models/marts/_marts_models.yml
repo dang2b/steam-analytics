@@ -68,9 +68,9 @@ models:
 
   - name: catalog_owners_distribution
     description: >
-      One row per SteamSpy owners bucket across the latest full catalogue, showing how
+      One row per SteamSpy owners bucket across the latest complete catalogue, showing how
       concentrated ownership is and how much of it the top 100 holds. Empty until the
-      first catalogue run finishes.
+      first complete catalogue run.
     columns:
       - name: owners_bucket
         description: SteamSpy owners range, like '20,000 .. 50,000'. Primary key.
@@ -96,7 +96,7 @@ models:
 
   - name: catalog_coverage
     description: >
-      One row for the latest finished catalogue run, measuring how much of SteamSpy's list it
+      One row for the latest complete catalogue run, measuring how much of SteamSpy's list it
       saw. SteamSpy orders games by an owners estimate that shifts during the day, so games
       move between pages during a run: some are seen twice, others missed. The missed ones are
       mostly games gaining owners, so low coverage biases the catalogue against rising games.

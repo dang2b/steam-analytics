@@ -62,9 +62,9 @@ models:
           - not_null
       - name: is_in_latest_catalog
         description: >
-          True when the row was written during or after the latest finished catalogue run.
-          Pages commit separately, so this uses catalog_runs instead of max(loaded_at).
-          False for every row until the first run finishes.
+          True when the row was written during or after the latest complete catalogue run
+          (truncated runs are ignored). Pages commit separately, so this uses catalog_runs
+          instead of max(loaded_at). False for every row until a complete run exists.
         data_tests:
           - not_null
       - name: loaded_at
@@ -80,6 +80,12 @@ models:
           - not_null
       - name: is_finished
         description: False while a run is in progress or after it failed (the next run resumes it).
+      - name: is_complete
+        description: >
+          True when the run finished and its list had at least min_catalog_games entries.
+          False for a finished run means SteamSpy served a truncated list.
+        data_tests:
+          - not_null
       - name: pages_loaded
         description: Pages loaded so far, counting from page 0.
       - name: list_size
@@ -146,3 +152,44 @@ models:
           - not_null
       - name: loaded_at
         description: When the row was last written by the ingestion pipeline.
+
+unit_tests:
+  - name: catalog_ignores_truncated_runs
+    description: >
+      Run 2 finished but was truncated, and run 3 is unfinished, so run 1 stays the
+      boundary: game 1 predates it, game 2 was loaded by it, game 3 was refreshed later.
+    model: stg_steamspy__catalog
+    given:
+      - input: ref('stg_steamspy__catalog_runs')
+        rows:
+          - {run_id: 1, started_at: '2026-10-04 10:00:00', is_finished: true, is_complete: true}
+          - {run_id: 2, started_at: '2026-10-11 10:00:00', is_finished: true, is_complete: false}
+          - {run_id: 3, started_at: '2026-10-18 10:00:00', is_finished: false, is_complete: false}
+      - input: source('raw', 'games_catalog')
+        rows:
+          - {appid: 1, loaded_at: '2026-09-27 10:00:00'}
+          - {appid: 2, loaded_at: '2026-10-04 10:30:00'}
+          - {appid: 3, loaded_at: '2026-10-11 10:00:30'}
+    expect:
+      rows:
+        - {appid: 1, is_in_latest_catalog: false}
+        - {appid: 2, is_in_latest_catalog: true}
+        - {appid: 3, is_in_latest_catalog: true}
+
+  - name: catalog_run_completeness
+    description: Uses list_size, or games_loaded when list_size wasn't recorded.
+    model: stg_steamspy__catalog_runs
+    overrides:
+      vars:
+        min_catalog_games: 100
+    given:
+      - input: source('raw', 'catalog_runs')
+        rows:
+          - {run_id: 1, started_at: '2026-10-04 10:00:00', finished_at: '2026-10-04 11:00:00', games_loaded: 100, list_size: null}
+          - {run_id: 2, started_at: '2026-10-11 10:00:00', finished_at: '2026-10-11 11:00:00', games_loaded: 99, list_size: 99}
+          - {run_id: 3, started_at: '2026-10-18 10:00:00', finished_at: null, games_loaded: 500, list_size: null}
+    expect:
+      rows:
+        - {run_id: 1, is_finished: true, is_complete: true}
+        - {run_id: 2, is_finished: true, is_complete: false}
+        - {run_id: 3, is_finished: false, is_complete: false}

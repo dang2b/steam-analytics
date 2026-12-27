@@ -1,12 +1,14 @@
 -- SteamSpy orders the catalogue by an owners estimate that shifts during the
 -- day, so over a run of an hour or more some games move between pages: a
 -- game moving to a later page is seen twice, one moving to an earlier page
--- is missed. This measures both for the latest finished run.
+-- is missed. This measures both for the latest complete run.
+-- Games first seen by a later truncated run also count as distinct, so
+-- coverage reads slightly high while SteamSpy's list is cut short.
 
 with latest_run as (
 
     select * from {{ ref('stg_steamspy__catalog_runs') }}
-    where is_finished
+    where is_complete
     order by started_at desc
     limit 1
 
