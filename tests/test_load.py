@@ -137,3 +137,14 @@ def test_player_games_load_in_one_transaction(fake_conn):
     assert recent[1].startswith("INSERT INTO player_recent_games")
     # one commit for all three, so every row shares one loaded_at
     assert after == ["commit", "close"]
+
+
+def test_achievements_and_reviews_load_in_one_transaction(fake_conn):
+    load.load_achievements([("1", 730, 1, 2)], [(730, 86, 9000000)])
+
+    achievements, reviews, *after = fake_conn.events
+    assert achievements[1].startswith("INSERT INTO player_achievements")
+    assert achievements[2] == [("1", 730, 1, 2)]
+    assert reviews[1].startswith("INSERT INTO store_reviews")
+    assert reviews[2] == [(730, 86, 9000000)]
+    assert after == ["commit", "close"]

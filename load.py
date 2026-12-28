@@ -95,6 +95,38 @@ def load_player_games(statuses, owned_rows, recent_rows):
     )
 
 
+def load_achievements(achievement_rows, review_rows):
+    with connect() as conn, conn.cursor() as cur:
+        cur.executemany(
+            """
+            INSERT INTO player_achievements (
+                steamid, appid, unlocked_count, achievement_count
+            )
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (steamid, appid) DO UPDATE SET
+                unlocked_count    = EXCLUDED.unlocked_count,
+                achievement_count = EXCLUDED.achievement_count,
+                loaded_at         = now();
+            """,
+            achievement_rows,
+        )
+        cur.executemany(
+            """
+            INSERT INTO store_reviews (appid, percent_positive, review_count)
+            VALUES (%s, %s, %s)
+            ON CONFLICT (appid) DO UPDATE SET
+                percent_positive = EXCLUDED.percent_positive,
+                review_count     = EXCLUDED.review_count,
+                loaded_at        = now();
+            """,
+            review_rows,
+        )
+    logger.info(
+        "upserted achievements for %d games and reviews for %d",
+        len(achievement_rows), len(review_rows),
+    )
+
+
 # games and games_catalog share columns, so they share one upsert. The table
 # name is formatted in, which is safe only because it comes from this dict,
 # never from input

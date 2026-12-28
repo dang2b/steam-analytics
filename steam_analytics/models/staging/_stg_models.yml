@@ -153,6 +153,30 @@ models:
       - name: loaded_at
         description: When the row was last written by the ingestion pipeline.
 
+  - name: stg_steam__my_games
+    description: >
+      One row per game in the configured user's library, with achievement progress and
+      Steam's review score.
+    columns:
+      - name: appid
+        data_tests:
+          - unique
+          - not_null
+      - name: playtime_minutes
+        description: Total playtime.
+      - name: last_played_at
+        description: Null when Steam has no date, which includes games never played.
+      - name: unlocked_count
+        description: Achievements unlocked. Null when they haven't been fetched yet.
+      - name: achievement_count
+        description: Achievements in the game, 0 when it has none. Null when they haven't been fetched yet.
+      - name: positive_review_pct
+        description: Whole percentage of positive reviews, as Steam shows it. Null without reviews.
+      - name: is_in_library
+        description: False for games that left the library since an earlier load.
+        data_tests:
+          - not_null
+
 unit_tests:
   - name: catalog_ignores_truncated_runs
     description: >
