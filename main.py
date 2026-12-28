@@ -2,9 +2,11 @@ import logging
 import sys
 import time
 
+import extract_achievements
 import extract_friends
 import extract_steamspy
 import load
+from config import STEAM_USER_ID
 
 logger = logging.getLogger("pipeline")
 
@@ -23,7 +25,14 @@ def run():
     # libraries and recent games for the user and every friend: two
     # requests per player
     steamids = [player[0] for player in players]
-    load.load_player_games(*extract_friends.get_player_games(steamids))
+    statuses, owned_rows, recent_rows = extract_friends.get_player_games(steamids)
+    load.load_player_games(statuses, owned_rows, recent_rows)
+
+    # achievements and review scores for the user's own games only: one
+    # request per game, too many to repeat for every friend
+    my_appids = [appid for steamid, appid, *_ in owned_rows if steamid == STEAM_USER_ID]
+    load.load_store_reviews(extract_achievements.get_reviews(my_appids))
+    load.load_achievements(extract_achievements.get_achievements(my_appids))
 
 
 if __name__ == "__main__":

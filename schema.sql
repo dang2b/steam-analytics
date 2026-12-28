@@ -105,3 +105,23 @@ CREATE TABLE IF NOT EXISTS player_library_status (
     recent_game_count    INTEGER,
     loaded_at            TIMESTAMP DEFAULT now()
 );
+
+-- the configured user's achievement progress, one row per owned game, from
+-- GetPlayerAchievements. achievement_count is 0 for games that have none
+CREATE TABLE IF NOT EXISTS player_achievements (
+    steamid            TEXT,
+    appid              INTEGER,
+    unlocked_count     INTEGER NOT NULL,
+    achievement_count  INTEGER NOT NULL,
+    loaded_at          TIMESTAMP DEFAULT now(),
+    PRIMARY KEY (steamid, appid)
+);
+
+-- Steam's own review score for the user's games. SteamSpy's catalogue misses
+-- some of them. Games without reviews get no row
+CREATE TABLE IF NOT EXISTS store_reviews (
+    appid             INTEGER PRIMARY KEY,
+    percent_positive  INTEGER NOT NULL,
+    review_count      INTEGER NOT NULL,
+    loaded_at         TIMESTAMP DEFAULT now()
+);

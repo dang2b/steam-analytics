@@ -141,7 +141,56 @@ models:
       - name: days_unchanged
         description: Calendar days from unchanged_since to last_snapshot_date, counting both. More than snapshots_unchanged when the pipeline skipped a day.
 
+  - name: my_game_completion
+    description: >
+      One row per game in the configured user's library, with achievement progress and
+      whether it's well reviewed. Answers "which good games haven't I finished?".
+    columns:
+      - name: appid
+        data_tests:
+          - unique
+          - not_null
+      - name: completion_ratio
+        description: Achievements unlocked out of the total, 0 to 1. Null for games without achievements.
+      - name: completion_status
+        description: >
+          finished means every achievement is unlocked. Games without achievements can't be
+          judged, whatever their playtime; unknown means Steam's answer is missing.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ['finished', 'in progress', 'not started', 'no achievements', 'unknown']
+      - name: is_well_reviewed
+        description: True from min_positive_review_pct (90) percent positive reviews. False without reviews.
+        data_tests:
+          - not_null
+
 unit_tests:
+  - name: my_game_completion_statuses
+    description: >
+      One game per status, a game at the review threshold and one just under, a game
+      without reviews, and a game that left the library.
+    model: my_game_completion
+    given:
+      - input: ref('stg_steam__my_games')
+        rows:
+          - {appid: 1, playtime_minutes: 60, unlocked_count: 4, achievement_count: 4, positive_review_pct: 90, is_in_library: true}
+          - {appid: 2, playtime_minutes: 60, unlocked_count: 1, achievement_count: 4, positive_review_pct: 89, is_in_library: true}
+          - {appid: 3, playtime_minutes: 0, unlocked_count: 0, achievement_count: 4, positive_review_pct: null, is_in_library: true}
+          - {appid: 4, playtime_minutes: 60, unlocked_count: 0, achievement_count: 4, positive_review_pct: 95, is_in_library: true}
+          - {appid: 5, playtime_minutes: 60, unlocked_count: 0, achievement_count: 0, positive_review_pct: 95, is_in_library: true}
+          - {appid: 6, playtime_minutes: 60, unlocked_count: null, achievement_count: null, positive_review_pct: 95, is_in_library: true}
+          - {appid: 7, playtime_minutes: 60, unlocked_count: 1, achievement_count: 4, positive_review_pct: 95, is_in_library: false}
+    expect:
+      rows:
+        - {appid: 1, completion_ratio: '1.0000', completion_status: finished, is_well_reviewed: true}
+        - {appid: 2, completion_ratio: '0.2500', completion_status: in progress, is_well_reviewed: false}
+        - {appid: 3, completion_ratio: '0.0000', completion_status: not started, is_well_reviewed: false}
+        - {appid: 4, completion_ratio: '0.0000', completion_status: in progress, is_well_reviewed: true}
+        - {appid: 5, completion_ratio: null, completion_status: no achievements, is_well_reviewed: true}
+        - {appid: 6, completion_ratio: null, completion_status: unknown, is_well_reviewed: true}
+
   - name: game_freshness_counts_only_the_current_streak
     description: >
       Game 1 goes A, B, A: grouping by value would merge the two A days, but only the last

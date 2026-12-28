@@ -14,6 +14,8 @@ clean-targets:
 vars:
   # a finished catalogue run with fewer entries than this is truncated
   min_catalog_games: 10000
+  # Steam's positive review percentage from which a game counts as well reviewed
+  min_positive_review_pct: 90
 
 models:
   steam_analytics:

@@ -123,6 +123,11 @@ flowchart LR
     sc --> cc[catalog_coverage]
     sr --> cc
     sg --> co
+    o[(raw.player_owned_games)] --> mg[stg_steam__my_games]
+    a[(raw.player_achievements)] --> mg
+    rv[(raw.store_reviews)] --> mg
+    f --> mg
+    mg --> mc[my_game_completion]
 ```
 
 | Layer | Schema | Materialization | Purpose |
@@ -137,7 +142,19 @@ flowchart LR
 - **`game_daily_stats`**: one row per game per day it was in the top 100, for trend charts.
 - **`game_freshness`**: one row per game, with how many consecutive snapshots and days its SteamSpy stats (concurrent users and review count) have gone unchanged, and the last day they changed.
 - **`catalog_owners_distribution`**: one row per owners range across the full catalogue, with each range's share of games and of estimated owners, and how much of it the top 100 holds.
+- **`my_game_completion`**: one row per game you own, with achievement progress and Steam's review score.
 - **`catalog_coverage`**: one row for the latest complete catalogue run: list size, distinct games, duplicates, estimated missed games and coverage.
+
+To list the well-reviewed games (90% positive or more, set by `min_positive_review_pct`) you haven't finished, closest to 100% first:
+
+```sql
+select game_name, unlocked_count, achievement_count, completion_ratio, positive_review_pct, playtime_hours
+from public_marts.my_game_completion
+where is_well_reviewed and completion_status in ('in progress', 'not started')
+order by completion_ratio desc, positive_review_pct desc;
+```
+
+"Finished" means every achievement is unlocked. A database created before this feature needs the new tables first: `docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < schema.sql`.
 
 Run `dbt docs generate && dbt docs serve` inside `steam_analytics/` to browse column descriptions and the full lineage graph.
 
@@ -180,6 +197,7 @@ Run `dbt docs generate && dbt docs serve` inside `steam_analytics/` to browse co
 ├── catalog.py               # weekly entry point: full catalogue, checkpointed per page
 ├── extract_steamspy.py      # SteamSpy top 100 + throttled catalogue fetch, parse
 ├── extract_friends.py       # Steam Web API friends + profiles fetch + parse
+├── extract_achievements.py  # Steam achievements + review scores for your own games
 ├── http_client.py           # shared requests session: retries, backoff, timeout
 ├── load.py                  # Postgres upserts and catalogue checkpoints
 ├── dbt_warnings.py          # reports dbt warnings after the daily run

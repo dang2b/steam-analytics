@@ -137,3 +137,17 @@ def test_player_games_load_in_one_transaction(fake_conn):
     assert recent[1].startswith("INSERT INTO player_recent_games")
     # one commit for all three, so every row shares one loaded_at
     assert after == ["commit", "close"]
+
+
+@pytest.mark.parametrize("load_rows, table, rows", [
+    (load.load_achievements, "player_achievements", [("1", 730, 1, 2)]),
+    (load.load_store_reviews, "store_reviews", [(730, 86, 9000000)]),
+])
+def test_achievements_and_reviews_upsert(fake_conn, load_rows, table, rows):
+    load_rows(rows)
+
+    (_, sql, loaded), *after = fake_conn.events
+    assert sql.startswith(f"INSERT INTO {table} (")
+    assert "DO UPDATE" in sql
+    assert loaded == rows
+    assert after == ["commit", "close"]

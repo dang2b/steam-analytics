@@ -25,6 +25,12 @@ sources:
         description: >
           Whether Steam returned each player's library and recent games. Private profiles
           return empty responses, which must not be read as owning or playing nothing.
+      - name: player_achievements
+        description: >
+          Achievements unlocked by the configured user and total achievements, one row per
+          owned game, from GetPlayerAchievements. The total is 0 for games without any.
+      - name: store_reviews
+        description: Steam's review score for the configured user's games, one row per appid.
       - name: games_catalog
         description: >
           Full SteamSpy catalogue from the paginated `all` endpoint, one row per appid.
