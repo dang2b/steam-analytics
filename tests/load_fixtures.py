@@ -32,10 +32,10 @@ def main():
 
     # the user finished neither of their games: one in progress, one without
     # achievements
-    load.load_achievements(
-        [("76561190000000001", 730, 1, 2), ("76561190000000001", 570, 0, 0)],
-        [(730, 86, 9000000), (570, 81, 2500000)],
-    )
+    load.load_achievements([
+        ("76561190000000001", 730, 1, 2), ("76561190000000001", 570, 0, 0),
+    ])
+    load.load_store_reviews([(730, 86, 9000000), (570, 81, 2500000)])
 
     # the same games as a one-page catalogue run, finished so staging
     # treats them as the current catalogue

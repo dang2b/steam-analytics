@@ -139,12 +139,15 @@ def test_player_games_load_in_one_transaction(fake_conn):
     assert after == ["commit", "close"]
 
 
-def test_achievements_and_reviews_load_in_one_transaction(fake_conn):
-    load.load_achievements([("1", 730, 1, 2)], [(730, 86, 9000000)])
+@pytest.mark.parametrize("load_rows, table, rows", [
+    (load.load_achievements, "player_achievements", [("1", 730, 1, 2)]),
+    (load.load_store_reviews, "store_reviews", [(730, 86, 9000000)]),
+])
+def test_achievements_and_reviews_upsert(fake_conn, load_rows, table, rows):
+    load_rows(rows)
 
-    achievements, reviews, *after = fake_conn.events
-    assert achievements[1].startswith("INSERT INTO player_achievements")
-    assert achievements[2] == [("1", 730, 1, 2)]
-    assert reviews[1].startswith("INSERT INTO store_reviews")
-    assert reviews[2] == [(730, 86, 9000000)]
+    (_, sql, loaded), *after = fake_conn.events
+    assert sql.startswith(f"INSERT INTO {table} (")
+    assert "DO UPDATE" in sql
+    assert loaded == rows
     assert after == ["commit", "close"]

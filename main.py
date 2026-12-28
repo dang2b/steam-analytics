@@ -31,10 +31,8 @@ def run():
     # achievements and review scores for the user's own games only: one
     # request per game, too many to repeat for every friend
     my_appids = [appid for steamid, appid, *_ in owned_rows if steamid == STEAM_USER_ID]
-    load.load_achievements(
-        extract_achievements.get_achievements(my_appids),
-        extract_achievements.get_reviews(my_appids),
-    )
+    load.load_store_reviews(extract_achievements.get_reviews(my_appids))
+    load.load_achievements(extract_achievements.get_achievements(my_appids))
 
 
 if __name__ == "__main__":

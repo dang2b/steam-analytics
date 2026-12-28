@@ -95,7 +95,7 @@ def load_player_games(statuses, owned_rows, recent_rows):
     )
 
 
-def load_achievements(achievement_rows, review_rows):
+def load_achievements(rows):
     with connect() as conn, conn.cursor() as cur:
         cur.executemany(
             """
@@ -108,8 +108,13 @@ def load_achievements(achievement_rows, review_rows):
                 achievement_count = EXCLUDED.achievement_count,
                 loaded_at         = now();
             """,
-            achievement_rows,
+            rows,
         )
+    logger.info("upserted %d rows into player_achievements", len(rows))
+
+
+def load_store_reviews(rows):
+    with connect() as conn, conn.cursor() as cur:
         cur.executemany(
             """
             INSERT INTO store_reviews (appid, percent_positive, review_count)
@@ -119,12 +124,9 @@ def load_achievements(achievement_rows, review_rows):
                 review_count     = EXCLUDED.review_count,
                 loaded_at        = now();
             """,
-            review_rows,
+            rows,
         )
-    logger.info(
-        "upserted achievements for %d games and reviews for %d",
-        len(achievement_rows), len(review_rows),
-    )
+    logger.info("upserted %d rows into store_reviews", len(rows))
 
 
 # games and games_catalog share columns, so they share one upsert. The table

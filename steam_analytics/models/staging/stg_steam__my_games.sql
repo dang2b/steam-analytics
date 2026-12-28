@@ -3,8 +3,9 @@ with owned as (
     select
         *,
         -- the loader upserts but never deletes, so games that left a
-        -- library keep an older loaded_at than the latest load
-        loaded_at = max(loaded_at) over () as is_in_library
+        -- library keep an older loaded_at than the player's latest load. Per
+        -- player, so a library Steam hides for a day keeps its last games
+        loaded_at = max(loaded_at) over (partition by steamid) as is_in_library
     from {{ source('raw', 'player_owned_games') }}
 
 ),

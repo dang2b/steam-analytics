@@ -15,6 +15,11 @@ STORE_ITEMS_URL = 'https://api.steampowered.com/IStoreBrowseService/GetItems/v1/
 WORKERS = 8
 REVIEWS_BATCH_SIZE = 100
 
+# a request that times out takes about 45s with its retries. Giving up early
+# keeps a Steam outage from using up the daily job's 15 minutes, which would
+# also cost that day's snapshot and backup
+MAX_FAILURES = 20
+
 logger = logging.getLogger(__name__)
 
 
@@ -42,31 +47,41 @@ def has_no_stats(response):
 
 
 def parse_achievements(data):
-    achievements = data["playerstats"].get("achievements", [])
+    stats = data["playerstats"]
+    if not stats.get("success"):
+        # must not be read as a game without achievements
+        raise ValueError(f"Steam reported a failure: {stats.get('error')}")
+    achievements = stats.get("achievements", [])
     return sum(a["achieved"] for a in achievements), len(achievements)
 
 
 def get_achievements(appids, steamid=STEAM_USER_ID, fetch=get_game_achievements):
     """Return (steamid, appid, unlocked, total) rows, ready for load.load_achievements.
 
-    A game whose request fails is skipped, so it keeps its last loaded row.
-    If every request fails, the problem isn't the games (bad key, private
-    profile, Steam down), so the last error is raised.
+    A game that fails is skipped, so it keeps its last loaded row. After
+    MAX_FAILURES, or if every game fails, the problem isn't the games (bad
+    key, private profile, Steam down): the remaining games aren't requested
+    and the last error is raised.
     """
+    failures = []
+
     def fetch_one(appid):
+        if len(failures) >= MAX_FAILURES:
+            return None
         try:
-            return (steamid, appid, *fetch(appid)), None
-        except requests.RequestException as e:
-            logger.warning("no achievements fetched for app %d: %s", appid, e)
-            return None, e
+            return (steamid, appid, *fetch(appid))
+        except (requests.RequestException, ValueError, KeyError, TypeError) as e:
+            # the last three are answers that don't have the expected shape
+            logger.warning("no achievements fetched for app %d: %r", appid, e)
+            failures.append(e)
+            return None
 
     with ThreadPoolExecutor(max_workers=WORKERS) as pool:
-        results = list(pool.map(fetch_one, appids))
+        rows = [row for row in pool.map(fetch_one, appids) if row]
 
-    rows = [row for row, _ in results if row]
-    if results and not rows:
-        raise results[-1][1]
-    logger.info("fetched achievements for %d of %d games", len(rows), len(results))
+    if failures and (len(failures) >= MAX_FAILURES or not rows):
+        raise failures[-1]
+    logger.info("fetched achievements for %d of %d games", len(rows), len(appids))
     return rows
 
 

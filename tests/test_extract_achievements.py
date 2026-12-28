@@ -72,6 +72,30 @@ def test_raises_when_every_game_fails():
         get_achievements([1, 2], "me", fetch)
 
 
+def test_malformed_answers_are_skipped():
+    answers = {1: {}, 2: {"playerstats": {"success": False}}, 3: {"playerstats": {"success": True}}}
+
+    rows = get_achievements([1, 2, 3], "me", lambda appid: parse_achievements(answers[appid]))
+
+    assert rows == [("me", 3, 0, 0)]
+
+
+def test_gives_up_when_too_many_games_fail():
+    calls = []
+
+    def fetch(appid):
+        calls.append(appid)
+        if appid == 0:
+            return 1, 5
+        raise requests.ConnectionError("down")
+
+    with pytest.raises(requests.ConnectionError):
+        get_achievements(list(range(500)), "me", fetch)
+
+    # requests already running when the limit is hit may still finish
+    assert len(calls) <= 1 + extract_achievements.MAX_FAILURES + extract_achievements.WORKERS
+
+
 def test_empty_library_fetches_nothing():
     assert get_achievements([], "me", None) == []
     assert get_reviews([], None) == []
